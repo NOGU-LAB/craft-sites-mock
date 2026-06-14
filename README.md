@@ -13,6 +13,24 @@ Craft.js でドラッグ&ドロップのページ編集体験を、バックエ�
 主要機能 (リッチテキスト / セクション・グリッド / アイコン / 埋め込み / Bootstrap 部品) を
 カバーしています。
 
+## できること
+
+- Craft.js の canvas にパーツをドラッグ&ドロップしてページを組み立て
+- ページ一覧、ページ作成、削除、保存、公開ページ表示
+- 見出し、テキスト、リッチテキスト、画像、ボタン、埋め込み、Bootstrap 部品の編集
+- サイト名、テーマカラー、フォント、ページごとの SEO 設定
+- 公開ページをバックエンドで HTML レンダリングし、meta / OGP / sitemap / robots を出力
+
+## 技術スタック
+
+| 層 | 技術 | 役割 |
+|---|---|---|
+| Frontend | React 18 / Vite | SPA エディタ、ページ管理 UI |
+| Editor core | Craft.js | ノードツリー、ドラッグ&ドロップ、シリアライズ |
+| UI | React-Bootstrap / Font Awesome | 部品 UI、アイコン、公開ページの見た目 |
+| Backend | Python `http.server` | JSON API、公開 HTML、sitemap、robots |
+| Storage | SQLite | ページ本文 JSON とサイト設定の保存 |
+
 ## パーツ一覧 (17 種)
 
 | カテゴリ | パーツ | 内容 |
@@ -137,7 +155,29 @@ craft-sites-mock/
 レイヤー依存は **外側 → 内側** の一方向 (Handler → Service → Repository)。
 Handler は Repository を直接呼ばず、必ず Service を経由します。
 
+### 主要ファイルの責務
+
+| ファイル | 責務 |
+|---|---|
+| `backend/app.py` | Repository / Service / Handler を組み立てて HTTP サーバを起動 |
+| `backend/internal/page/handler.py` | URL ルーティング、JSON 入出力、CORS、HTTP ステータス |
+| `backend/internal/page/service.py` | ページ作成、slug 採番、更新、削除などのユースケース |
+| `backend/internal/page/repository/sqlite.py` | `page` テーブルへの永続化と軽量マイグレーション |
+| `backend/internal/page/repository/site.py` | サイト設定のシングルトン保存 |
+| `backend/internal/page/renderer.py` | Craft.js JSON を公開用セマンティック HTML に変換 |
+| `frontend/src/App.jsx` | Craft.js の resolver と `onRender` 登録 |
+| `frontend/src/EditorShell.jsx` | ページ管理、保存、公開、プレビュー、3 ペイン UI |
+| `frontend/src/components/*` | Craft.js のユーザーコンポーネント群 |
+| `frontend/src/editor/*` | ツールボックス、設定パネル、リサイズ、複製、グループ化 |
+| `frontend/src/api.js` | バックエンド API の fetch ラッパー |
+
 ## 起動方法
+
+### 前提
+
+- Python 3.10 以上
+- Node.js 18 以上
+- npm
 
 ターミナルを 2 つ使います。
 
@@ -159,6 +199,21 @@ npm run dev
 ```
 
 ブラウザで http://localhost:5173 を開きます。
+
+### よく使う開発コマンド
+
+```bash
+# フロントエンドの production build
+cd frontend
+npm run build
+
+# build 済みファイルをローカル確認
+npm run preview
+
+# バックエンド API の簡易確認
+curl http://127.0.0.1:8000/api/pages
+curl http://127.0.0.1:8000/sitemap.xml
+```
 
 ## 使い方
 
@@ -260,6 +315,38 @@ SPA エディタ (React) はクライアントでしか描画しないため、�
 | GET | `/sitemap.xml` | サイトマップ |
 | GET | `/robots.txt` | robots |
 
+## データ保存
+
+SQLite の `backend/pages.db` に、ページとサイト設定を保存します。
+
+```text
+page
+  id
+  slug
+  title
+  content           # Craft.js serialized JSON
+  meta_description
+  og_image
+  lang
+  created_at
+  updated_at
+
+site
+  id = 1
+  data              # site_name + theme JSON
+```
+
+`pages.db` はローカル生成物なので Git 管理から外しています。デモデータを共有したい場合は、
+DB を直接コミットするより、初期データ投入スクリプトや fixture JSON に切り出す想定です。
+
+## 開発メモ
+
+- バックエンドは外部パッケージなしで動くため、Python 仮想環境は必須ではありません。
+- `backend/app.py` は `cd backend` して起動する前提です。`pages.db` の場所もこの前提に揃えています。
+- フロントエンドの API 接続先は `frontend/src/api.js` の `API_ORIGIN` で固定しています。
+- `frontend/dist/` は `npm run build` で生成されるため Git 管理外です。
+- 公開ページの HTML は React ではなく `backend/internal/page/renderer.py` が生成します。
+
 ## 制約 (モックゆえの割り切り)
 
 - 認証なし、CORS は全許可 (`*`)
@@ -267,3 +354,5 @@ SPA エディタ (React) はクライアントでしか描画しないため、�
 - 単一ユーザー / 単一サイト前提
 - 画像はアップロードでなく URL 指定のみ
 - 公開ページの CSS は CDN (Bootstrap / Font Awesome) を参照
+- リッチテキストと HTML 埋め込みは入力 HTML を許可するため、実サービスではサニタイズが必要
+- API URL、canonical URL、ポート番号はローカル開発向けに固定
